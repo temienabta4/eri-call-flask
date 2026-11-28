@@ -1,0 +1,2094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ERI CALL — Keypad Dialer</title>
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
+  <meta name="theme-color" content="#da291c" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+      });
+    }
+  </script>
+  <script src="https://sdk.twilio.com/js/voice/releases/2.11.2/twilio.min.js"></script>
+  <script src="https://js.stripe.com/v3/"></script>
+  <style>
+    :root {
+      --mcd-red: #da291c;
+      --mcd-red-dark: #b31f14;
+      --mcd-gold: #ffc72c;
+      --mcd-gold-dark: #e5b017;
+      --white: #ffffff;
+      --cream: #fff8e7;
+      --key-bg: #fff3d1;
+      --key-press: #ffe399;
+      --green: #2e9e44;
+      --green-press: #248036;
+      --red: #da291c;
+      --bar-dark: #27251f;
+      --incall-bg: #1f1c18;
+      --ink: #27251f;
+      --sub: #6e675f;
+      --line: #f0e4c8;
+    }
+
+    body.dark-mode {
+      --white: #1c1917;
+      --cream: #292524;
+      --key-bg: #292524;
+      --key-press: #44403c;
+      --ink: #fafaf9;
+      --sub: #a8a29e;
+      --line: #3f3a36;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    input, textarea, select {
+      user-select: text;
+    }
+
+    body {
+      margin: 0;
+      background: #14120f;
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .efon-phone {
+      width: 100%;
+      max-width: 412px;
+      min-height: 100vh;
+      background: var(--white);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+
+    .topbar {
+      background: var(--mcd-red);
+      color: var(--white);
+      height: 54px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      z-index: 20;
+      border-bottom: 3px solid var(--mcd-gold);
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: var(--mcd-gold);
+      font-size: 22px;
+      line-height: 1;
+      padding: 6px;
+      cursor: pointer;
+    }
+
+    .ring-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #4ade80;
+      border: 2px solid var(--mcd-gold);
+      flex-shrink: 0;
+    }
+
+    .topbar-title {
+      font-size: 16px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .balance-chip {
+      background: var(--mcd-gold);
+      border: 1px solid var(--mcd-gold-dark);
+      color: #27251f;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      text-align: right;
+      line-height: 1.15;
+    }
+
+    .drawer-wrap {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 45;
+      display: flex;
+    }
+
+    .drawer-box {
+      width: 76%;
+      max-width: 304px;
+      background: var(--white);
+      height: 100%;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer-banner {
+      background: var(--mcd-red);
+      color: var(--mcd-gold);
+      padding: 24px 18px 18px;
+      text-align: center;
+      border-bottom: 4px solid var(--mcd-gold);
+    }
+
+    .drawer-brand {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+
+    .drawer-menu-btn {
+      width: 100%;
+      background: var(--white);
+      border: none;
+      border-bottom: 1px solid var(--line);
+      padding: 13px 18px;
+      display: flex;
+      align-items: center;
+      gap: 15px;
+      font-size: 15px;
+      color: var(--ink);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .drawer-menu-btn:hover { background: var(--cream); }
+    .drawer-ic { color: var(--mcd-red); width: 22px; text-align: center; font-size: 17px; font-weight: 700; }
+
+    .drawer-footer-ver {
+      text-align: center;
+      font-size: 12px;
+      color: var(--sub);
+      padding: 18px 12px;
+      margin-top: auto;
+    }
+
+    .auth-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--white);
+      overflow-y: auto;
+    }
+
+    .auth-orange-head {
+      background: var(--mcd-red);
+      color: var(--white);
+      padding: 16px 18px;
+      font-size: 18px;
+      font-weight: 600;
+      border-bottom: 3px solid var(--mcd-gold);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .step-badge {
+      background: var(--mcd-gold);
+      color: #27251f;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .auth-content {
+      padding: 22px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    .auth-note {
+      text-align: center;
+      font-size: 14px;
+      color: var(--ink);
+      line-height: 1.45;
+      margin: 0;
+    }
+
+    .underline-input {
+      width: 100%;
+      border: none;
+      border-bottom: 2px solid var(--mcd-red);
+      background: transparent;
+      color: var(--ink);
+      font-size: 18px;
+      padding: 9px 6px;
+      text-align: center;
+      outline: none;
+    }
+
+    .underline-otp {
+      letter-spacing: 12px;
+      font-size: 28px;
+    }
+
+    .stripe-box {
+      border: 1.5px solid var(--line);
+      background: var(--cream);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .stripe-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .btn-efon-orange {
+      background: var(--mcd-red);
+      color: var(--mcd-gold);
+      border: 2px solid var(--mcd-gold);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-efon-orange:active { background: var(--mcd-red-dark); }
+    .btn-efon-orange:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-subtle {
+      background: transparent;
+      border: none;
+      color: var(--sub);
+      font-size: 13px;
+      cursor: pointer;
+      text-align: center;
+      padding: 6px;
+    }
+
+    .keypad-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 6px 18px 10px;
+      background: var(--white);
+    }
+
+    .route-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--sub);
+      min-height: 22px;
+      padding: 2px 2px;
+    }
+
+    .route-rate-tag {
+      color: var(--mcd-red);
+      font-weight: 700;
+    }
+
+    .dialed-field-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      min-height: 44px;
+      margin: 2px 0 6px;
+    }
+
+    .dialed-editable {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      font-size: 24px;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.6px;
+      padding: 4px 36px;
+      outline: none;
+    }
+
+    .clear-x-btn {
+      position: absolute;
+      right: 2px;
+      background: transparent;
+      border: none;
+      color: var(--sub);
+      font-size: 21px;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+
+    .pad-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 76px);
+      justify-content: space-around;
+      row-gap: 13px;
+      margin: 2px auto;
+    }
+
+    .round-key {
+      width: 76px;
+      height: 76px;
+      border-radius: 50%;
+      background: var(--key-bg);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--ink);
+      transition: background 0.1s, transform 0.06s;
+    }
+
+    .round-key:active {
+      background: var(--key-press);
+      transform: scale(0.95);
+    }
+
+    .round-key-digit {
+      font-size: 28px;
+      font-weight: 500;
+      line-height: 1.05;
+    }
+
+    .round-key-alpha {
+      font-size: 10px;
+      color: var(--sub);
+      letter-spacing: 0.9px;
+      margin-top: 2px;
+    }
+
+    .dial-footer-row {
+      display: grid;
+      grid-template-columns: repeat(3, 76px);
+      justify-content: space-around;
+      align-items: center;
+      margin: 12px auto 2px;
+    }
+
+    .call-green-btn {
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      background: var(--green);
+      color: var(--white);
+      border: 3px solid var(--mcd-gold);
+      font-size: 25px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto;
+      cursor: pointer;
+      box-shadow: 0 6px 16px rgba(46, 158, 68, 0.35);
+    }
+
+    .call-green-btn:active {
+      background: var(--green-press);
+      transform: scale(0.95);
+    }
+
+    .backspace-btn {
+      background: transparent;
+      border: none;
+      color: var(--mcd-red);
+      font-size: 22px;
+      cursor: pointer;
+      margin: 0 auto;
+      padding: 8px;
+    }
+
+    .page-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: var(--white);
+    }
+
+    .sub-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .back-link-btn {
+      background: transparent;
+      border: none;
+      color: var(--mcd-red);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+
+    .field-input {
+      width: 100%;
+      border: 1px solid var(--line);
+      background: var(--cream);
+      color: var(--ink);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 4px;
+      border-bottom: 1px solid var(--line);
+      gap: 8px;
+    }
+
+    .method-card-btn {
+      width: 100%;
+      background: var(--white);
+      border: 1.5px solid var(--line);
+      border-radius: 10px;
+      padding: 13px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+      cursor: pointer;
+      color: var(--ink);
+    }
+
+    .method-card-btn:hover, .method-card-btn.selected {
+      background: var(--cream);
+      border-color: var(--mcd-red);
+    }
+
+    .amount-row-btn {
+      width: 100%;
+      background: var(--white);
+      border: 1.5px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+      cursor: pointer;
+      color: var(--ink);
+    }
+
+    .amount-row-btn:hover, .amount-row-btn.selected {
+      background: var(--cream);
+      border-color: var(--mcd-red);
+    }
+
+    .checkout-panel {
+      background: var(--cream);
+      border: 1.5px solid var(--mcd-gold);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .link-pay-btn {
+      background: #16a34a;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .primary-pay-btn {
+      background: #1d4ed8;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 13px 14px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .contact-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--mcd-gold);
+      color: #27251f;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 4px;
+      border-bottom: 1px solid var(--line);
+      gap: 10px;
+    }
+
+    .setting-val {
+      color: var(--mcd-red);
+      font-size: 13px;
+      font-weight: 700;
+      text-align: right;
+    }
+
+    .saved-card-pill {
+      background: var(--cream);
+      border: 1px solid var(--mcd-gold);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+    }
+
+    .incall-layer {
+      position: absolute;
+      inset: 0;
+      background: var(--incall-bg);
+      color: var(--white);
+      z-index: 60;
+      padding: 28px 22px 30px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .incall-center {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .incall-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px 12px;
+      max-width: 320px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .incall-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .incall-round {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: var(--mcd-gold);
+      color: #27251f;
+      border: none;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .incall-round.on {
+      background: var(--mcd-red);
+      color: var(--mcd-gold);
+      border: 2px solid var(--mcd-gold);
+    }
+
+    .incall-round.rec {
+      background: var(--red);
+      color: var(--white);
+    }
+
+    .hangup-round {
+      width: 66px;
+      height: 66px;
+      border-radius: 50%;
+      background: var(--red);
+      color: var(--mcd-gold);
+      border: 2px solid var(--mcd-gold);
+      font-size: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 0 auto;
+      cursor: pointer;
+    }
+
+    .bottom-3bar {
+      background: var(--bar-dark);
+      height: 52px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      flex-shrink: 0;
+      border-top: 2px solid var(--mcd-gold);
+    }
+
+    .tab-3btn {
+      background: transparent;
+      border: none;
+      color: #a8a29e;
+      font-size: 20px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .tab-3btn.active { color: var(--mcd-gold); }
+
+    .toast-pill {
+      position: fixed;
+      bottom: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--mcd-red);
+      color: var(--mcd-gold);
+      border: 1px solid var(--mcd-gold);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 95;
+      white-space: nowrap;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="efon-phone">
+    <header id="topbar" class="topbar hidden">
+      <div class="topbar-left">
+        <button id="btn-drawer" class="icon-btn" type="button" aria-label="Menu">☰</button>
+        <span id="rtc-dot" class="ring-dot"></span>
+        <span id="topbar-number" class="topbar-title">+251945473168</span>
+      </div>
+      <button id="btn-balance" class="balance-chip" type="button">
+        <div id="top-bal-primary">US$1.00</div>
+      </button>
+    </header>
+
+    <div id="drawer" class="drawer-wrap hidden">
+      <div class="drawer-box">
+        <div class="drawer-banner">
+          <div class="drawer-brand">ERI CALL</div>
+          <div id="drawer-phone" style="font-size:12px;color:#fff8e7;margin-top:4px;">+251945473168</div>
+        </div>
+        <button class="drawer-menu-btn" data-go="topup" type="button"><span class="drawer-ic">💳</span><span>Top up</span></button>
+        <button class="drawer-menu-btn" data-go="rates" type="button"><span class="drawer-ic">$</span><span>Rates</span></button>
+        <button class="drawer-menu-btn" data-go="recorded" type="button"><span class="drawer-ic">⏺</span><span>Recorded calls</span></button>
+        <button class="drawer-menu-btn" data-go="settings" type="button"><span class="drawer-ic">⚙</span><span>Settings</span></button>
+        <button class="drawer-menu-btn" data-go="share" type="button"><span class="drawer-ic">$</span><span>Share balance</span></button>
+        <button class="drawer-menu-btn" data-go="invite" type="button"><span class="drawer-ic">⚟</span><span>Invite Others</span></button>
+        <button class="drawer-menu-btn" data-go="esim" type="button"><span class="drawer-ic">📱</span><span>eSIM for travel</span></button>
+        <button class="drawer-menu-btn" data-go="support" type="button"><span class="drawer-ic">🎧</span><span>Customer Support</span></button>
+        <button class="drawer-menu-btn" id="btn-logout" type="button"><span class="drawer-ic">↩</span><span>Sign out</span></button>
+        <div class="drawer-footer-ver">ERI CALL version 14.5.2</div>
+      </div>
+      <div id="drawer-close-area" style="flex:1;"></div>
+    </div>
+
+    <section id="auth-screen" class="auth-view">
+      <div class="auth-orange-head">
+        <span id="auth-header-title">Create your ERI CALL account</span>
+        <span id="auth-step-badge" class="step-badge">Step 1 of 3</span>
+      </div>
+
+      <div id="step-phone" class="auth-content">
+        <p class="auth-note">Register with your name, email, and mobile number</p>
+        <input id="auth-name-input" class="underline-input" type="text" placeholder="Full Name" />
+        <input id="auth-email-input" class="underline-input" type="email" placeholder="Email (you@example.com)" />
+        <input id="auth-phone-input" class="underline-input" type="tel" value="+251945473168" placeholder="+1..." />
+        <button id="btn-send-code" class="btn-efon-orange" type="button">Send verification code</button>
+        <button id="btn-dev-signin" class="btn-subtle" type="button">Quick test: verify with 123456 &amp; add Stripe card</button>
+      </div>
+
+      <div id="step-code" class="auth-content hidden">
+        <p class="auth-note">
+          Enter the 6-digit code sent to
+          <strong id="auth-target-phone" style="color:var(--mcd-red);display:block;margin-top:4px;"></strong>
+        </p>
+        <input id="auth-code-input" class="underline-input underline-otp" type="text" inputmode="numeric" maxlength="6" value="123456" placeholder="------" />
+        <button id="btn-verify-code" class="btn-efon-orange" type="button">Verify &amp; Continue to Card</button>
+        <button id="btn-edit-phone" class="btn-subtle" type="button">Change phone number</button>
+      </div>
+
+      <div id="step-card" class="auth-content hidden">
+        <p class="auth-note">
+          Add a debit or credit card via <strong>Stripe</strong> to enable instant top-ups
+        </p>
+
+        <div id="stripe-live-wrap" class="stripe-box hidden">
+          <div id="stripe-payment-element"></div>
+        </div>
+
+        <div id="stripe-fallback-wrap" class="stripe-box">
+          <div style="font-size:12px;font-weight:700;color:var(--mcd-red);">Stripe Card Details</div>
+          <input id="card-num-input" class="field-input" type="text" inputmode="numeric" maxlength="19" placeholder="Card number (e.g. 4242 4242 4242 4242)" />
+          <div class="stripe-row-2">
+            <input id="card-exp-input" class="field-input" type="text" maxlength="5" placeholder="MM / YY (12/29)" />
+            <input id="card-cvc-input" class="field-input" type="text" inputmode="numeric" maxlength="4" placeholder="Security code (123)" />
+          </div>
+          <input id="card-holder-input" class="field-input" type="text" placeholder="Name on card (First and last name)" />
+        </div>
+
+        <button id="btn-save-stripe-card" class="btn-efon-orange" type="button">Save Card &amp; Start Calling</button>
+        <button id="btn-skip-card" class="btn-subtle" type="button">Skip for now (use $1.00 starter credit)</button>
+      </div>
+    </section>
+
+    <main id="main-container" class="hidden" style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+      <section id="view-dialer" class="keypad-screen">
+        <div>
+          <div class="route-bar">
+            <span id="route-country-label">International · Dial any +code</span>
+            <span id="route-rate-mins" class="route-rate-tag">$0.21/min · ≈ 4.8m</span>
+          </div>
+
+          <div class="dialed-field-wrap">
+            <input
+              id="dial-keypad-input"
+              class="dialed-editable"
+              type="tel"
+              value="+"
+              placeholder="Tap keypad or enter +..."
+              autocomplete="off"
+            />
+            <button id="btn-clear-all" class="clear-x-btn" type="button" title="Clear">×</button>
+          </div>
+        </div>
+
+        <div id="keypad-buttons" class="pad-grid"></div>
+
+        <div class="dial-footer-row">
+          <div></div>
+          <button id="btn-dial-call" class="call-green-btn" type="button" aria-label="Call">📞</button>
+          <button id="btn-dial-del" class="backspace-btn" type="button" aria-label="Delete digit">⌫</button>
+        </div>
+      </section>
+
+      <section id="view-rates" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Rates</button>
+          <span style="font-size:12px;color:var(--sub);">Tap country to dial</span>
+        </div>
+        <input id="rates-filter" class="field-input" type="text" placeholder="🔍 Choose a country or territory" />
+        <div id="rates-rows"></div>
+      </section>
+
+      <section id="view-contacts" class="page-view hidden">
+        <input id="contacts-search" class="field-input" type="text" placeholder="🔍 Search contacts" />
+        <div style="display:flex;gap:8px;">
+          <input id="c-name" class="field-input" type="text" placeholder="Name" />
+          <input id="c-phone" class="field-input" type="tel" placeholder="+..." />
+          <button id="btn-c-save" class="btn-efon-orange" style="padding:10px 14px;" type="button">Add</button>
+        </div>
+        <div id="contacts-rows"></div>
+      </section>
+
+      <section id="view-recents" class="page-view hidden">
+        <div class="sub-bar">
+          <strong id="history-heading">Call history</strong>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-refresh-calls" class="btn-efon-orange" style="padding:5px 10px;font-size:12px;" type="button">Refresh</button>
+            <button id="btn-clear-history" class="back-link-btn" type="button" title="Delete call history">🗑</button>
+          </div>
+        </div>
+        <div id="recents-rows"></div>
+      </section>
+
+      <section id="view-recorded" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Recorded calls</button>
+          <span style="font-size:12px;color:var(--sub);">Saved call recordings</span>
+        </div>
+        <div id="recorded-rows"></div>
+      </section>
+
+      <section id="view-topup" class="page-view hidden">
+        <div id="topup-stage-methods">
+          <div class="sub-bar">
+            <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Top up</button>
+            <span id="topup-balance-pill" style="font-size:13px;font-weight:700;color:var(--mcd-red);">US$1.00</span>
+          </div>
+
+          <div id="saved-card-box" class="saved-card-pill" style="margin-top:8px;">
+            <span id="saved-card-label">No Stripe card saved yet</span>
+            <button id="btn-open-add-card" class="btn-efon-orange" style="padding:6px 10px;font-size:12px;" type="button">+ Card</button>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+            <button type="button" class="method-card-btn" onclick="pickPaymentMethod('google_pay', 'Google Pay')">
+              <div><strong>G Pay · Google Pay</strong></div>
+              <span>›</span>
+            </button>
+            <button type="button" class="method-card-btn" onclick="pickPaymentMethod('card', 'Bank cards')">
+              <div>
+                <strong>💳 Bank cards</strong>
+                <div style="font-size:12px;color:var(--sub);">Stripe's Link, Klarna, etc.</div>
+              </div>
+              <span>›</span>
+            </button>
+            <button type="button" class="method-card-btn" onclick="pickPaymentMethod('paypal', 'PayPal')">
+              <div><strong>PayPal</strong></div>
+              <span>›</span>
+            </button>
+            <button type="button" class="method-card-btn" onclick="pickPaymentMethod('crypto', 'Pay with crypto')">
+              <div>
+                <strong>₿ Pay with crypto</strong>
+                <div style="font-size:12px;color:var(--sub);">Choose from a wide range of cryptocurrencies</div>
+              </div>
+              <span>›</span>
+            </button>
+            <button type="button" class="method-card-btn" onclick="pickPaymentMethod('google_play', 'Google Play')">
+              <div>
+                <strong>▶ Google Play</strong>
+                <div style="font-size:12px;color:var(--sub);">Includes additional fees</div>
+              </div>
+              <span>›</span>
+            </button>
+          </div>
+
+          <button type="button" class="btn-subtle" style="color:#2563eb;font-weight:700;margin-top:12px;" onclick="togglePaymentHistory()">
+            🔗 Payment history
+          </button>
+          <div id="payment-history-box" class="hidden"></div>
+        </div>
+
+        <div id="topup-stage-amounts" class="hidden">
+          <div class="sub-bar">
+            <button class="back-link-btn" type="button" onclick="setTopupStage('methods')">‹ Choose amount</button>
+            <span id="chosen-method-badge" style="font-size:12px;font-weight:700;color:var(--mcd-red);">Bank cards</span>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+            <button type="button" class="amount-row-btn" onclick="pickTopupAmount(5)">
+              <div>
+                <div style="font-size:20px;font-weight:800;">$5</div>
+                <div style="font-size:12px;color:var(--sub);">All included in the price</div>
+              </div>
+              <span>›</span>
+            </button>
+            <button type="button" class="amount-row-btn" onclick="pickTopupAmount(10)">
+              <div>
+                <div style="font-size:20px;font-weight:800;">$10</div>
+                <div style="font-size:12px;color:var(--sub);">All included in the price</div>
+              </div>
+              <span>›</span>
+            </button>
+            <button type="button" class="amount-row-btn" onclick="pickTopupAmount(20)">
+              <div>
+                <div style="font-size:20px;font-weight:800;">$20</div>
+                <div style="font-size:12px;color:var(--sub);">All included in the price</div>
+              </div>
+              <span>›</span>
+            </button>
+            <button type="button" class="amount-row-btn" onclick="pickTopupAmount(30)">
+              <div>
+                <div style="font-size:20px;font-weight:800;">$30</div>
+                <div style="font-size:12px;color:var(--sub);">All included in the price</div>
+              </div>
+              <span>›</span>
+            </button>
+            <button type="button" class="amount-row-btn" onclick="pickTopupAmount(50)">
+              <div>
+                <div style="font-size:20px;font-weight:800;">$50</div>
+                <div style="font-size:12px;color:var(--sub);">All included in the price</div>
+              </div>
+              <span>›</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="topup-stage-checkout" class="hidden">
+          <div class="sub-bar">
+            <button class="back-link-btn" type="button" onclick="setTopupStage('amounts')">‹ Checkout</button>
+            <span id="checkout-method-label" style="font-size:12px;font-weight:700;color:var(--sub);">pay.ericall.app</span>
+          </div>
+
+          <div class="checkout-panel" style="margin-top:8px;">
+            <div style="text-align:center;">
+              <div style="font-size:13px;color:var(--sub);">ERI CALL calling credits</div>
+              <div id="checkout-amount-big" style="font-size:30px;font-weight:800;margin-top:2px;">$50.00</div>
+            </div>
+
+            <button id="btn-pay-link" class="link-pay-btn" type="button">Pay securely with › link</button>
+            <div style="text-align:center;font-size:12px;color:var(--sub);">OR</div>
+
+            <div>
+              <label style="font-size:13px;font-weight:700;display:block;margin-bottom:4px;">Contact information · Email</label>
+              <input id="checkout-email" class="field-input" type="email" placeholder="you@example.com" />
+            </div>
+
+            <div style="background:var(--white);border:1px solid var(--line);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:14px;">💳 Card</strong>
+                <span style="font-size:11px;font-weight:700;color:var(--mcd-red);">VISA · MC · AMEX</span>
+              </div>
+              <input id="checkout-card-num" class="field-input" type="text" placeholder="Card number (4242 4242 4242 4242)" />
+              <div class="stripe-row-2">
+                <input id="checkout-card-exp" class="field-input" type="text" placeholder="MM / YY" />
+                <input id="checkout-card-cvc" class="field-input" type="text" placeholder="Security code" />
+              </div>
+              <input id="checkout-card-name" class="field-input" type="text" placeholder="Name on card (First and last name)" />
+            </div>
+
+            <button id="btn-do-topup" class="primary-pay-btn" type="button">Pay</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-settings" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Settings</button>
+        </div>
+
+        <div class="setting-row">
+          <div><strong>Phone numbers</strong></div>
+          <span id="settings-phone-val" class="setting-val">+251945473168</span>
+        </div>
+
+        <div class="setting-row" style="cursor:pointer;" onclick="cycleCurrency()">
+          <div><strong>Change currency</strong></div>
+          <span id="settings-currency-val" class="setting-val">US Dollar<br/>USD</span>
+        </div>
+
+        <div class="setting-row" style="cursor:pointer;" onclick="cycleLanguage()">
+          <div><strong>Change language</strong></div>
+          <span id="settings-lang-val" class="setting-val">English<br/>EN</span>
+        </div>
+
+        <div class="setting-row">
+          <div><strong>Record all calls automatically</strong></div>
+          <input id="set-auto-record" type="checkbox" onchange="saveSettings()" />
+        </div>
+
+        <div class="setting-row" style="cursor:pointer;" onclick="placeTestCall()">
+          <div><strong>Place a test call</strong></div>
+          <span class="setting-val">›</span>
+        </div>
+
+        <div class="setting-row" style="cursor:pointer;" onclick="showToast('Audio codec: Opus / PCMU active')">
+          <div><strong>Audio Settings</strong></div>
+          <span class="setting-val">›</span>
+        </div>
+
+        <div class="setting-row" style="cursor:pointer;" onclick="showToast('System & battery optimization OK')">
+          <div><strong>App/Battery/System settings</strong></div>
+          <span class="setting-val">›</span>
+        </div>
+
+        <div class="setting-row">
+          <div><strong>Dark theme</strong></div>
+          <input id="set-dark-theme" type="checkbox" onchange="saveSettings()" />
+        </div>
+
+        <div class="setting-row">
+          <div><strong>Ask about call quality after it ends</strong></div>
+          <input id="set-ask-quality" type="checkbox" checked onchange="saveSettings()" />
+        </div>
+
+        <div class="setting-row" style="cursor:pointer;" onclick="deleteUserAccount()">
+          <div style="color:var(--mcd-red);font-weight:700;">Delete account</div>
+          <span class="setting-val">›</span>
+        </div>
+      </section>
+
+      <section id="view-share" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Share balance</button>
+          <span id="share-avail-label" style="font-size:12px;font-weight:700;color:var(--mcd-red);">Available: US$1.00</span>
+        </div>
+        <p style="font-size:14px;color:var(--sub);margin:4px 0;">
+          Enter your friend's phone number to send them part of your balance.
+        </p>
+        <input id="share-phone-input" class="field-input" type="tel" value="+12015550123" placeholder="+1 201-555-0123" />
+        <input id="share-amount-input" class="field-input" type="number" step="0.50" min="0.50" value="1.00" placeholder="Amount in USD" />
+        <button id="btn-do-share" class="btn-efon-orange" type="button">➤ Share balance</button>
+      </section>
+
+      <section id="view-invite" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Invite Others</button>
+        </div>
+        <div class="checkout-panel">
+          <strong>Invite friends to ERI CALL</strong>
+          <p style="font-size:13px;color:var(--sub);margin:0;">
+            Share your invite link so friends can call any +country code with crisp VoIP rates.
+          </p>
+          <input id="invite-link-box" class="field-input" type="text" readonly value="https://eri-queennews.com/ericall?ref=ericall" />
+          <button id="btn-copy-invite" class="btn-efon-orange" type="button">Copy Invite Link</button>
+        </div>
+      </section>
+
+      <section id="view-esim" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ eSIM for travel</button>
+        </div>
+        <div id="esim-plans-list"></div>
+        <div id="esim-orders-list"></div>
+      </section>
+
+      <section id="view-support" class="page-view hidden">
+        <div class="sub-bar">
+          <button class="back-link-btn" type="button" onclick="openPage('dialer')">‹ Customer Support</button>
+        </div>
+        <div class="checkout-panel">
+          <strong>ERI CALL Support</strong>
+          <div style="font-size:13px;color:var(--sub);">Web: eri-queennews.com</div>
+          <div style="font-size:13px;color:var(--sub);">Caller ID Route: +251945473168</div>
+          <button class="btn-efon-orange" type="button" onclick="dialTarget('+18005550199')">Call Support Line</button>
+        </div>
+      </section>
+    </main>
+
+    <section id="incall-overlay" class="incall-layer hidden">
+      <div class="incall-center">
+        <div id="call-phase-label" style="font-size:16px;color:#e7e5e4;">Ringing</div>
+        <div id="call-dest-label" style="font-size:26px;font-weight:700;color:var(--mcd-gold);margin-top:4px;"></div>
+        <div id="call-route-label" style="font-size:13px;color:#d6d3d1;"></div>
+        <div id="call-clock-label" style="font-size:21px;font-weight:600;margin-top:4px;">00:00</div>
+        <div id="call-remaining-label" style="font-size:14px;font-weight:700;color:var(--mcd-gold);">≈ 0.0 mins remaining</div>
+        <div id="call-low-alert" class="hidden" style="color:#fca5a5;font-size:12px;font-weight:600;">Less than 1 minute of credit left</div>
+      </div>
+
+      <div id="incall-dtmf-grid" class="pad-grid hidden"></div>
+
+      <div id="incall-controls" class="incall-grid">
+        <div class="incall-slot">
+          <button id="ctl-mute" class="incall-round" type="button">🎤</button>
+          <span style="font-size:12px;color:#e7e5e4;">Mute</span>
+        </div>
+        <div class="incall-slot">
+          <button id="ctl-rec" class="incall-round" type="button">⏺</button>
+          <span style="font-size:12px;color:#e7e5e4;">Rec</span>
+        </div>
+        <div class="incall-slot">
+          <button id="ctl-pad" class="incall-round" type="button">⌨</button>
+          <span style="font-size:12px;color:#e7e5e4;">Keypad</span>
+        </div>
+        <div class="incall-slot">
+          <button id="ctl-bt" class="incall-round" type="button">📶</button>
+          <span style="font-size:12px;color:#e7e5e4;">Bluetooth</span>
+        </div>
+        <div class="incall-slot">
+          <button id="ctl-hold" class="incall-round" type="button">⏸</button>
+          <span style="font-size:12px;color:#e7e5e4;">Hold</span>
+        </div>
+        <div class="incall-slot">
+          <button id="ctl-spk" class="incall-round" type="button">🔊</button>
+          <span style="font-size:12px;color:#e7e5e4;">Speaker</span>
+        </div>
+      </div>
+
+      <button id="btn-end-call" class="hangup-round" type="button" aria-label="Hang up">📞</button>
+    </section>
+
+    <nav id="bottom-bar" class="bottom-3bar hidden">
+      <button class="tab-3btn" data-tab="recents" type="button" title="Call history">🕒</button>
+      <button class="tab-3btn" data-tab="contacts" type="button" title="Contacts">👤</button>
+      <button class="tab-3btn active" data-tab="dialer" type="button" title="Keypad">⠿</button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast-pill hidden"></div>
+
+  <script>
+    const KEYPAD_SPEC = [
+      { d: "1", a: "" }, { d: "2", a: "abc" }, { d: "3", a: "def" },
+      { d: "4", a: "ghi" }, { d: "5", a: "jkl" }, { d: "6", a: "mno" },
+      { d: "7", a: "pqrs" }, { d: "8", a: "tuv" }, { d: "9", a: "wxyz" },
+      { d: "*", a: "" }, { d: "0", a: "+" }, { d: "#", a: "" },
+    ];
+
+    const state = {
+      accessToken: localStorage.getItem("ericall_access_token") || null,
+      refreshToken: localStorage.getItem("ericall_refresh_token") || null,
+      phoneE164: "+251945473168",
+      wallet: null,
+      rates: [],
+      contacts: [],
+      cards: [],
+      esimPlans: [],
+      esimOrders: [],
+      stripe: null,
+      stripeElements: null,
+      stripeClientSecret: null,
+      stripeLive: false,
+      topupMethod: "card",
+      topupMethodLabel: "Bank cards",
+      topupAmt: 50,
+      topupKey: null,
+      activeCall: null,
+      device: null,
+      conn: null,
+      rtcReady: false,
+      muted: false,
+      rec: false,
+      spk: false,
+      hold: false,
+      dtmfOpen: false,
+      pollId: null,
+      tickId: null,
+      refreshPromise: null,
+    };
+
+    function showToast(text) {
+      const el = document.getElementById("toast");
+      el.textContent = text;
+      el.classList.remove("hidden");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add("hidden"), 2500);
+    }
+
+    function normalizeDialNumber(raw) {
+      let s = (raw || "").replace(/[^\d+*#]/g, "");
+      if (s && !s.startsWith("+") && /^\d/.test(s)) {
+        s = "+" + s;
+      }
+      return s;
+    }
+
+    function detectCountry(num) {
+      const sorted = [...state.rates].sort((a, b) => b.prefix.length - a.prefix.length);
+      return sorted.find((r) => num.startsWith(r.prefix)) || null;
+    }
+
+    function syncDialerReadout() {
+      const inp = document.getElementById("dial-keypad-input");
+      const val = normalizeDialNumber(inp.value);
+      inp.value = val;
+
+      const matched = detectCountry(val);
+      const rate = matched ? Number(matched.rate_usd_per_min) : Number(state.wallet?.rate_usd_per_min || 0.21);
+      const avail = state.wallet ? Number(state.wallet.available_usd) : 0;
+      const mins = rate > 0 ? (avail / rate).toFixed(1) : "0.0";
+
+      document.getElementById("route-country-label").textContent = matched
+        ? `${matched.flag} ${matched.name} (${matched.prefix})`
+        : "International · Any +country code";
+      document.getElementById("route-rate-mins").textContent =
+        `$${rate.toFixed(2)}/min · ≈ ${mins}m`;
+      document.getElementById("top-bal-primary").textContent = `US$${avail.toFixed(2)}`;
+      document.getElementById("topup-balance-pill").textContent = `US$${avail.toFixed(2)}`;
+      document.getElementById("share-avail-label").textContent = `Available: US$${avail.toFixed(2)}`;
+
+      const cardBox = document.getElementById("saved-card-label");
+      if (state.cards && state.cards.length > 0) {
+        const c = state.cards[0];
+        cardBox.textContent = `💳 ${c.brand} •••• ${c.last4} (${c.exp_month}/${c.exp_year})`;
+      } else {
+        cardBox.textContent = "No Stripe card saved yet";
+      }
+
+      const curr = state.wallet?.currency || "USD";
+      const lang = state.wallet?.language || "EN";
+      document.getElementById("settings-phone-val").textContent = state.phoneE164;
+      document.getElementById("settings-currency-val").innerHTML =
+        curr === "ETB" ? "Ethiopian Birr<br/>ETB" : "US Dollar<br/>USD";
+      document.getElementById("settings-lang-val").innerHTML =
+        lang === "TI" ? "Tigrinya<br/>TI" : (lang === "AM" ? "Amharic<br/>AM" : "English<br/>EN");
+      document.getElementById("set-auto-record").checked = Boolean(state.wallet?.auto_record);
+      document.getElementById("set-dark-theme").checked = Boolean(state.wallet?.dark_theme);
+      document.getElementById("set-ask-quality").checked = state.wallet?.ask_quality !== false;
+      document.body.classList.toggle("dark-mode", Boolean(state.wallet?.dark_theme));
+    }
+
+    async function refreshTokens() {
+      if (!state.refreshToken) return false;
+      if (!state.refreshPromise) {
+        state.refreshPromise = (async () => {
+          try {
+            const res = await fetch("/auth/refresh", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ refresh_token: state.refreshToken }),
+            });
+            if (!res.ok) return false;
+            const d = await res.json();
+            state.accessToken = d.access_token;
+            state.refreshToken = d.refresh_token;
+            localStorage.setItem("ericall_access_token", d.access_token);
+            localStorage.setItem("ericall_refresh_token", d.refresh_token);
+            return true;
+          } catch (_) {
+            return false;
+          } finally {
+            state.refreshPromise = null;
+          }
+        })();
+      }
+      return state.refreshPromise;
+    }
+
+    async function authedFetch(url, opts = {}, retried = false) {
+      const headers = Object.assign({}, opts.headers || {});
+      if (state.accessToken) headers["Authorization"] = `Bearer ${state.accessToken}`;
+      if (opts.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      const res = await fetch(url, Object.assign({}, opts, { headers }));
+      if (res.status === 401 && !retried && state.refreshToken) {
+        if (await refreshTokens()) return authedFetch(url, opts, true);
+        signOut();
+        throw new Error("Session expired");
+      }
+      return res;
+    }
+
+    function setAuthStep(step) {
+      document.getElementById("step-phone").classList.toggle("hidden", step !== "phone");
+      document.getElementById("step-code").classList.toggle("hidden", step !== "code");
+      document.getElementById("step-card").classList.toggle("hidden", step !== "card");
+
+      const titleMap = {
+        phone: ["Create your ERI CALL account", "Step 1 of 3"],
+        code: ["Verify your phone number", "Step 2 of 3"],
+        card: ["Register Stripe Card", "Step 3 of 3"],
+      };
+      document.getElementById("auth-header-title").textContent = titleMap[step][0];
+      document.getElementById("auth-step-badge").textContent = titleMap[step][1];
+    }
+
+    function signOut() {
+      clearInterval(state.pollId);
+      clearInterval(state.tickId);
+      if (state.device) { state.device.destroy(); state.device = null; }
+      state.accessToken = null;
+      state.refreshToken = null;
+      localStorage.removeItem("ericall_access_token");
+      localStorage.removeItem("ericall_refresh_token");
+      document.getElementById("topbar").classList.add("hidden");
+      document.getElementById("main-container").classList.add("hidden");
+      document.getElementById("bottom-bar").classList.add("hidden");
+      document.getElementById("auth-screen").classList.remove("hidden");
+      setAuthStep("phone");
+    }
+
+    async function prepareStripeCardStep() {
+      document.getElementById("topbar").classList.add("hidden");
+      document.getElementById("main-container").classList.add("hidden");
+      document.getElementById("bottom-bar").classList.add("hidden");
+      document.getElementById("auth-screen").classList.remove("hidden");
+      setAuthStep("card");
+
+      const res = await authedFetch("/billing/setup-intent", { method: "POST" });
+      const d = await res.json();
+      if (!res.ok) {
+        showToast(d.error?.message || "Unable to initialize Stripe");
+        return;
+      }
+
+      state.stripeClientSecret = d.client_secret;
+      state.stripeLive = Boolean(d.stripe_live && d.publishable_key && window.Stripe);
+
+      if (state.stripeLive) {
+        document.getElementById("stripe-live-wrap").classList.remove("hidden");
+        document.getElementById("stripe-fallback-wrap").classList.add("hidden");
+        state.stripe = window.Stripe(d.publishable_key);
+        state.stripeElements = state.stripe.elements({
+          clientSecret: d.client_secret,
+          appearance: {
+            theme: "stripe",
+            variables: { colorPrimary: "#da291c", colorBackground: "#fff8e7" },
+          },
+        });
+        const paymentEl = state.stripeElements.create("payment", { layout: "tabs" });
+        document.getElementById("stripe-payment-element").innerHTML = "";
+        paymentEl.mount("#stripe-payment-element");
+      } else {
+        document.getElementById("stripe-live-wrap").classList.add("hidden");
+        document.getElementById("stripe-fallback-wrap").classList.remove("hidden");
+      }
+    }
+
+    document.getElementById("btn-save-stripe-card").onclick = async () => {
+      const btn = document.getElementById("btn-save-stripe-card");
+      btn.disabled = true;
+      try {
+        let setupIntentId = state.stripeClientSecret;
+        let payload = {};
+
+        if (state.stripeLive && state.stripe && state.stripeElements) {
+          const { error, setupIntent } = await state.stripe.confirmSetup({
+            elements: state.stripeElements,
+            redirect: "if_required",
+          });
+          if (error) {
+            showToast(error.message || "Stripe card error");
+            btn.disabled = false;
+            return;
+          }
+          setupIntentId = setupIntent.id;
+          payload = { setup_intent_id: setupIntentId };
+        } else {
+          const num = document.getElementById("card-num-input").value.trim() || "4242424242424242";
+          const expRaw = document.getElementById("card-exp-input").value.trim() || "12/29";
+          const [mm, yy] = expRaw.split("/");
+          payload = {
+            setup_intent_id: setupIntentId,
+            test_card_number: num,
+            exp_month: Number(mm || 12),
+            exp_year: Number((yy && yy.length === 2 ? "20" + yy : yy) || 2029),
+          };
+        }
+
+        const res = await authedFetch("/billing/confirm-card", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          showToast(d.error?.message || "Failed to save card");
+          btn.disabled = false;
+          return;
+        }
+        state.cards = d.cards || [];
+        showToast("Stripe card registered!");
+        await startSessionUI();
+      } catch (e) {
+        showToast(e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    document.getElementById("btn-skip-card").onclick = () => startSessionUI();
+    document.getElementById("btn-open-add-card").onclick = () => prepareStripeCardStep();
+
+    async function loadWallet() {
+      const res = await authedFetch("/wallet");
+      if (!res.ok) return;
+      const d = await res.json();
+      state.wallet = d;
+      state.rates = d.rates || [];
+      state.cards = d.cards || [];
+      state.esimPlans = d.esim_plans || [];
+      if (d.phone_e164) state.phoneE164 = d.phone_e164;
+      if (d.email && !document.getElementById("checkout-email").value) {
+        document.getElementById("checkout-email").value = d.email;
+      }
+      renderRatesList();
+      syncDialerReadout();
+    }
+
+    function renderRatesList() {
+      const q = document.getElementById("rates-filter").value.trim().toLowerCase();
+      const rows = state.rates.filter(
+        (r) => r.name.toLowerCase().includes(q) || r.prefix.toLowerCase().includes(q)
+      );
+      document.getElementById("rates-rows").innerHTML = rows
+        .map(
+          (r) => `
+          <div class="item-row" style="cursor:pointer;" onclick="selectPrefix('${r.prefix}')">
+            <div><strong>${r.flag} ${r.prefix}</strong> &nbsp;<span>${r.name}</span></div>
+            <strong style="color:var(--mcd-red);font-size:13px;">$${Number(r.rate_usd_per_min).toFixed(2)}/min</strong>
+          </div>`
+        )
+        .join("");
+    }
+
+    window.selectPrefix = (prefix) => {
+      document.getElementById("dial-keypad-input").value = prefix;
+      openPage("dialer");
+      syncDialerReadout();
+    };
+
+    function setTopupStage(stage) {
+      document.getElementById("topup-stage-methods").classList.toggle("hidden", stage !== "methods");
+      document.getElementById("topup-stage-amounts").classList.toggle("hidden", stage !== "amounts");
+      document.getElementById("topup-stage-checkout").classList.toggle("hidden", stage !== "checkout");
+    }
+
+    window.pickPaymentMethod = (methodKey, label) => {
+      state.topupMethod = methodKey;
+      state.topupMethodLabel = label;
+      document.getElementById("chosen-method-badge").textContent = label;
+      setTopupStage("amounts");
+    };
+
+    window.pickTopupAmount = (amt) => {
+      state.topupAmt = amt;
+      state.topupKey = null;
+      document.getElementById("checkout-amount-big").textContent = `$${Number(amt).toFixed(2)}`;
+      document.getElementById("checkout-method-label").textContent = `${state.topupMethodLabel} · $${Number(amt).toFixed(2)}`;
+      setTopupStage("checkout");
+    };
+
+    window.togglePaymentHistory = async () => {
+      const box = document.getElementById("payment-history-box");
+      box.classList.toggle("hidden");
+      if (!box.classList.contains("hidden")) {
+        await loadCallsAndTx();
+      }
+    };
+
+    async function loadContactsList() {
+      const res = await authedFetch("/contacts");
+      if (!res.ok) return;
+      const d = await res.json();
+      state.contacts = d.items || [];
+      renderContactsFiltered();
+    }
+
+    function renderContactsFiltered() {
+      const q = (document.getElementById("contacts-search").value || "").trim().toLowerCase();
+      const items = state.contacts.filter(
+        (c) => (c.name || "").toLowerCase().includes(q) || (c.phone_e164 || "").toLowerCase().includes(q)
+      );
+      document.getElementById("contacts-rows").innerHTML = items
+        .map((c) => {
+          const initial = (c.name || c.phone_e164 || "#").trim().charAt(0).toUpperCase() || "#";
+          return `
+          <div class="item-row">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div class="contact-avatar">${initial}</div>
+              <div>
+                <div style="font-weight:700;">${c.name || c.phone_e164}</div>
+                <div style="font-size:13px;color:var(--sub);">${c.phone_e164}</div>
+              </div>
+            </div>
+            <button class="btn-efon-orange" style="padding:7px 14px;font-size:13px;" type="button" onclick="dialTarget('${c.phone_e164}')">Call</button>
+          </div>`;
+        })
+        .join("") || `<p style="color:var(--sub);font-size:13px;">No matching contacts.</p>`;
+    }
+
+    async function loadCallsAndTx() {
+      const [cRes, rRes, tRes] = await Promise.all([
+        authedFetch("/calls"),
+        authedFetch("/calls?recorded=1"),
+        authedFetch("/wallet/transactions"),
+      ]);
+
+      if (cRes.ok) {
+        const cd = await cRes.json();
+        document.getElementById("recents-rows").innerHTML = (cd.items || [])
+          .map((c) => {
+            const mins = Math.max(1, Math.round((c.duration_seconds || 0) / 60));
+            const cost = Number(c.billed_usd || 0).toFixed(2);
+            const dt = c.started_at ? new Date(c.started_at) : new Date();
+            const md = `${String(dt.getMonth() + 1).padStart(2, "0")}/${String(dt.getDate()).padStart(2, "0")}`;
+            const hm = dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            return `
+            <div class="item-row" style="cursor:pointer;" onclick="dialTarget('${c.to_number}')">
+              <div>
+                <div style="font-weight:700;">${c.country_name || "Call"} <span style="color:var(--green);">↗</span></div>
+                <div style="font-size:13px;color:var(--sub);">${c.to_number}</div>
+                <div style="font-size:12px;color:var(--sub);">${mins} min · US$${cost} ${c.recorded ? "· ⏺ Rec" : ""}</div>
+              </div>
+              <div style="text-align:right;font-size:12px;color:var(--sub);">${md}<br/>${hm}</div>
+            </div>`;
+          })
+          .join("") || `<p style="color:var(--sub);font-size:13px;">No calls yet.</p>`;
+      }
+
+      if (rRes.ok) {
+        const rd = await rRes.json();
+        document.getElementById("recorded-rows").innerHTML = (rd.items || [])
+          .map(
+            (c) => `
+            <div class="item-row">
+              <div>
+                <div style="font-weight:700;">⏺ ${c.to_number}</div>
+                <div style="font-size:12px;color:var(--sub);">${c.country_name || "International"} · ${c.duration_seconds || 0}s</div>
+              </div>
+              <button class="btn-efon-orange" style="padding:6px 12px;font-size:12px;" type="button" onclick="showToast('Recording logged for ${c.to_number}')">Play</button>
+            </div>`
+          )
+          .join("") || `<p style="color:var(--sub);font-size:13px;">No recorded calls yet. Enable recording during a call or in Settings.</p>`;
+      }
+
+      if (tRes.ok) {
+        const td = await tRes.json();
+        const html = (td.items || [])
+          .map(
+            (t) => `
+            <div class="item-row">
+              <div>
+                <div style="font-size:13px;font-weight:600;">${t.note || t.tx_type}</div>
+                <div style="font-size:11px;color:var(--sub);">${new Date(t.created_at).toLocaleString()}</div>
+              </div>
+              <strong style="color:${Number(t.amount_usd) >= 0 ? "var(--green)" : "var(--mcd-red)"};">
+                ${Number(t.amount_usd) >= 0 ? "+" : ""}US$${Number(t.amount_usd).toFixed(2)}
+              </strong>
+            </div>`
+          )
+          .join("") || `<p style="color:var(--sub);font-size:13px;">No payment history yet.</p>`;
+        document.getElementById("payment-history-box").innerHTML = html;
+      }
+    }
+
+    async function loadEsimSection() {
+      const res = await authedFetch("/esim/orders");
+      if (!res.ok) return;
+      const d = await res.json();
+      const plans = d.plans || state.esimPlans || [];
+      document.getElementById("esim-plans-list").innerHTML = plans
+        .map(
+          (p) => `
+          <div class="item-row">
+            <div>
+              <div style="font-weight:700;">${p.flag} ${p.region}</div>
+              <div style="font-size:12px;color:var(--sub);">${p.data}</div>
+            </div>
+            <button class="btn-efon-orange" style="padding:7px 12px;font-size:12px;" type="button" onclick="buyEsim('${p.id}')">
+              Buy US$${Number(p.price_usd).toFixed(2)}
+            </button>
+          </div>`
+        )
+        .join("");
+
+      document.getElementById("esim-orders-list").innerHTML = (d.orders || [])
+        .map(
+          (o) => `
+          <div class="checkout-panel">
+            <strong>Active eSIM: ${o.region}</strong>
+            <div style="font-size:12px;color:var(--sub);">ICCID: ${o.iccid} · ${o.data_plan}</div>
+          </div>`
+        )
+        .join("");
+    }
+
+    window.buyEsim = async (planId) => {
+      const res = await authedFetch("/esim/order", {
+        method: "POST",
+        body: JSON.stringify({ plan_id: planId }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        showToast(d.error?.message || "eSIM order failed");
+        return;
+      }
+      showToast(`eSIM activated (${d.iccid})`);
+      await Promise.all([loadWallet(), loadEsimSection()]);
+    };
+
+    function openPage(page) {
+      document.getElementById("drawer").classList.add("hidden");
+      ["dialer", "rates", "contacts", "recents", "recorded", "topup", "settings", "share", "invite", "esim", "support"].forEach((p) => {
+        const el = document.getElementById(`view-${p}`);
+        if (el) el.classList.toggle("hidden", p !== page);
+      });
+      document.querySelectorAll(".tab-3btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tab === page);
+      });
+      if (page === "topup") setTopupStage("methods");
+      if (page === "contacts") loadContactsList();
+      if (page === "recents" || page === "recorded" || page === "topup") loadCallsAndTx();
+      if (page === "esim") loadEsimSection();
+      if (page === "settings") syncDialerReadout();
+    }
+
+    function buildDialerKeypad() {
+      const pad = document.getElementById("keypad-buttons");
+      const dtmfPad = document.getElementById("incall-dtmf-grid");
+      const inp = document.getElementById("dial-keypad-input");
+
+      KEYPAD_SPEC.forEach((k) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "round-key";
+        btn.innerHTML = `<span class="round-key-digit">${k.d}</span><span class="round-key-alpha">${k.a}</span>`;
+
+        let longPressTimer = null;
+        let triggeredPlus = false;
+
+        btn.onpointerdown = () => {
+          triggeredPlus = false;
+          if (k.d === "0") {
+            longPressTimer = setTimeout(() => {
+              triggeredPlus = true;
+              inp.value = normalizeDialNumber(inp.value + "+");
+              syncDialerReadout();
+            }, 420);
+          }
+        };
+
+        btn.onpointerup = () => {
+          clearTimeout(longPressTimer);
+          if (!triggeredPlus) {
+            inp.value = normalizeDialNumber(inp.value + k.d);
+            syncDialerReadout();
+          }
+        };
+
+        btn.onpointerleave = () => clearTimeout(longPressTimer);
+        pad.appendChild(btn);
+
+        const dbtn = document.createElement("button");
+        dbtn.type = "button";
+        dbtn.className = "round-key";
+        dbtn.style.background = "#36312a";
+        dbtn.style.color = "#ffffff";
+        dbtn.innerHTML = `<span class="round-key-digit">${k.d}</span>`;
+        dbtn.onclick = () => {
+          if (state.conn) {
+            try { state.conn.sendDigits(k.d); } catch (_) {}
+          }
+          showToast(`Sent ${k.d}`);
+        };
+        dtmfPad.appendChild(dbtn);
+      });
+    }
+
+    async function setupVoiceDevice() {
+      if (!window.Twilio || !window.Twilio.Device) return;
+      try {
+        const res = await authedFetch("/voice/token", { method: "POST" });
+        const d = await res.json();
+        if (!d.webrtc_enabled || !d.token) return;
+        const dev = new window.Twilio.Device(d.token, { codecPreferences: ["opus", "pcmu"] });
+        await dev.register();
+        state.device = dev;
+        state.rtcReady = true;
+      } catch (_) {}
+    }
+
+    async function completeAuth(phone, code) {
+      const full_name = document.getElementById("auth-name-input").value.trim();
+      const email = document.getElementById("auth-email-input").value.trim();
+      const res = await fetch("/auth/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone_e164: phone, code, full_name, email }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error?.message || "Verification failed");
+      state.accessToken = d.access_token;
+      state.refreshToken = d.refresh_token;
+      state.phoneE164 = phone;
+      state.cards = d.cards || [];
+      localStorage.setItem("ericall_access_token", d.access_token);
+      localStorage.setItem("ericall_refresh_token", d.refresh_token);
+
+      if (!d.has_saved_card) {
+        await prepareStripeCardStep();
+      } else {
+        await startSessionUI();
+      }
+    }
+
+    document.getElementById("btn-send-code").onclick = async () => {
+      const p = document.getElementById("auth-phone-input").value.trim();
+      const res = await fetch("/auth/otp/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone_e164: p }),
+      });
+      const d = await res.json();
+      if (!res.ok) { showToast(d.error?.message || "OTP request error"); return; }
+      state.phoneE164 = p;
+      document.getElementById("auth-target-phone").textContent = p;
+      setAuthStep("code");
+      if (d.dev_hint) showToast(d.dev_hint);
+    };
+
+    document.getElementById("btn-verify-code").onclick = async () => {
+      try {
+        await completeAuth(state.phoneE164, document.getElementById("auth-code-input").value.trim());
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("btn-dev-signin").onclick = async () => {
+      try {
+        const p = document.getElementById("auth-phone-input").value.trim() || "+251945473168";
+        await completeAuth(p, "123456");
+      } catch (e) { showToast(e.message); }
+    };
+
+    document.getElementById("btn-edit-phone").onclick = () => setAuthStep("phone");
+
+    function fmtClock(s) {
+      const n = Math.max(0, Math.floor(s));
+      return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+    }
+
+    function drawInCall() {
+      const c = state.activeCall;
+      const ov = document.getElementById("incall-overlay");
+      if (!c) { ov.classList.add("hidden"); return; }
+      ov.classList.remove("hidden");
+
+      document.getElementById("call-phase-label").textContent =
+        c.phase === "active" ? (state.muted ? "Connected · Muted" : "Connected") : "Ringing";
+      document.getElementById("call-dest-label").textContent = c.toNumber;
+      document.getElementById("call-route-label").textContent =
+        `${c.countryName} · $${Number(c.rate).toFixed(2)}/min`;
+      document.getElementById("call-clock-label").textContent = fmtClock(c.sec);
+      document.getElementById("call-remaining-label").textContent =
+        `≈ ${Math.max(0, Number(c.minsLeft)).toFixed(1)} mins remaining`;
+      document.getElementById("call-low-alert").classList.toggle(
+        "hidden",
+        !(c.phase === "active" && Number(c.minsLeft) < 1.0)
+      );
+
+      document.getElementById("ctl-mute").classList.toggle("on", state.muted);
+      document.getElementById("ctl-rec").classList.toggle("rec", state.rec);
+      document.getElementById("ctl-pad").classList.toggle("on", state.dtmfOpen);
+      document.getElementById("ctl-hold").classList.toggle("on", state.hold);
+      document.getElementById("ctl-spk").classList.toggle("on", state.spk);
+      document.getElementById("incall-dtmf-grid").classList.toggle("hidden", !state.dtmfOpen);
+      document.getElementById("incall-controls").classList.toggle("hidden", state.dtmfOpen);
+    }
+
+    window.dialTarget = async (raw) => {
+      const target = normalizeDialNumber(raw);
+      if (!/^\+\d{7,15}$/.test(target)) {
+        showToast("Dial a valid international number (+...)");
+        return;
+      }
+      const shouldRec = Boolean(state.rec || state.wallet?.auto_record);
+      const useRtc = Boolean(state.rtcReady && state.device);
+      try {
+        const res = await authedFetch("/calls/start", {
+          method: "POST",
+          body: JSON.stringify({ to_number: target, record: shouldRec, browser_webrtc: useRtc }),
+        });
+        const d = await res.json();
+        if (!res.ok) { showToast(d.error?.message || "Call failed"); return; }
+
+        state.rec = Boolean(d.recorded);
+        const rate = Number(d.rate_usd_per_min || 0.21);
+        state.activeCall = {
+          id: d.call_id,
+          toNumber: target,
+          countryName: d.country_name || "International",
+          rate,
+          phase: "ringing",
+          sec: 0,
+          minsLeft: rate > 0 ? Number(d.available_usd || 0) / rate : 0,
+        };
+        drawInCall();
+
+        if (useRtc) {
+          const conn = await state.device.connect({
+            params: { To: target, CallId: d.call_id, Record: state.rec ? "1" : "0" },
+          });
+          state.conn = conn;
+          conn.on("accept", async () => {
+            if (!state.activeCall) return;
+            state.activeCall.phase = "active";
+            drawInCall();
+            await authedFetch(`/calls/${d.call_id}/answered`, { method: "POST" });
+          });
+          conn.on("disconnect", () => teardownCall());
+        }
+
+        clearInterval(state.tickId);
+        clearInterval(state.pollId);
+        state.tickId = setInterval(() => {
+          if (!state.activeCall) return;
+          if (state.activeCall.phase === "active" && !state.hold) {
+            state.activeCall.sec += 1;
+            state.activeCall.minsLeft = Math.max(0, state.activeCall.minsLeft - 1 / 60);
+          }
+          drawInCall();
+        }, 1000);
+        state.pollId = setInterval(syncActiveCall, 15000);
+        syncActiveCall();
+      } catch (e) { showToast(e.message); }
+    };
+
+    window.placeTestCall = () => dialTarget(state.phoneE164 || "+251945473168");
+
+    async function syncActiveCall() {
+      if (!state.activeCall) return;
+      const cid = state.activeCall.id;
+      const res = await authedFetch(`/calls/${cid}/status`, { method: "POST" });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (!state.activeCall || state.activeCall.id !== cid) return;
+      if (["completed", "failed", "canceled"].includes(d.call.status)) {
+        await teardownCall();
+        return;
+      }
+      state.activeCall.phase = d.call.status === "active" ? "active" : "ringing";
+      state.activeCall.sec = Number(d.call.seconds_elapsed || 0);
+      state.activeCall.minsLeft = Number(d.minutes_remaining || 0);
+      drawInCall();
+    }
+
+    async function teardownCall() {
+      clearInterval(state.tickId);
+      clearInterval(state.pollId);
+      if (state.conn) { try { state.conn.disconnect(); } catch (_) {} state.conn = null; }
+      const askedQuality = state.wallet?.ask_quality !== false;
+      state.activeCall = null;
+      state.muted = false;
+      state.hold = false;
+      state.spk = false;
+      state.dtmfOpen = false;
+      drawInCall();
+      await Promise.all([loadWallet(), loadCallsAndTx()]);
+      if (askedQuality) showToast("Call ended · Rate call quality: Good ★");
+    }
+
+    document.getElementById("dial-keypad-input").oninput = syncDialerReadout;
+    document.getElementById("btn-dial-call").onclick = () =>
+      dialTarget(document.getElementById("dial-keypad-input").value);
+    document.getElementById("btn-dial-del").onclick = () => {
+      const inp = document.getElementById("dial-keypad-input");
+      inp.value = inp.value.slice(0, -1);
+      syncDialerReadout();
+    };
+    document.getElementById("btn-clear-all").onclick = () => {
+      document.getElementById("dial-keypad-input").value = "+";
+      syncDialerReadout();
+    };
+
+    document.getElementById("btn-end-call").onclick = async () => {
+      if (state.activeCall) {
+        try { await authedFetch(`/calls/${state.activeCall.id}/hangup`, { method: "POST" }); } catch (_) {}
+      }
+      await teardownCall();
+    };
+    document.getElementById("ctl-mute").onclick = () => {
+      state.muted = !state.muted;
+      if (state.conn) { try { state.conn.mute(state.muted); } catch (_) {} }
+      drawInCall();
+    };
+    document.getElementById("ctl-rec").onclick = async () => {
+      state.rec = !state.rec;
+      if (state.activeCall) {
+        await authedFetch(`/calls/${state.activeCall.id}/record`, {
+          method: "POST",
+          body: JSON.stringify({ recorded: state.rec }),
+        });
+      }
+      showToast(state.rec ? "Recording ON" : "Recording OFF");
+      drawInCall();
+    };
+    document.getElementById("ctl-pad").onclick = () => { state.dtmfOpen = !state.dtmfOpen; drawInCall(); };
+    document.getElementById("ctl-bt").onclick = () => showToast("Bluetooth route toggled");
+    document.getElementById("ctl-hold").onclick = () => {
+      state.hold = !state.hold;
+      if (state.conn) { try { state.conn.mute(state.hold || state.muted); } catch (_) {} }
+      drawInCall();
+    };
+    document.getElementById("ctl-spk").onclick = () => {
+      state.spk = !state.spk;
+      showToast(state.spk ? "Speaker ON" : "Speaker OFF");
+      drawInCall();
+    };
+
+    document.getElementById("btn-drawer").onclick = () => {
+      document.getElementById("drawer-phone").textContent = state.phoneE164;
+      document.getElementById("drawer").classList.remove("hidden");
+    };
+    document.getElementById("drawer-close-area").onclick = () =>
+      document.getElementById("drawer").classList.add("hidden");
+    document.querySelectorAll(".drawer-menu-btn[data-go]").forEach((b) => {
+      b.onclick = () => openPage(b.dataset.go);
+    });
+    document.querySelectorAll(".tab-3btn").forEach((b) => {
+      b.onclick = () => openPage(b.dataset.tab);
+    });
+    document.getElementById("btn-balance").onclick = () => openPage("topup");
+    document.getElementById("btn-logout").onclick = signOut;
+    document.getElementById("rates-filter").oninput = renderRatesList;
+    document.getElementById("contacts-search").oninput = renderContactsFiltered;
+    document.getElementById("btn-refresh-calls").onclick = loadCallsAndTx;
+
+    document.getElementById("btn-clear-history").onclick = async () => {
+      const res = await authedFetch("/calls", { method: "DELETE" });
+      if (res.ok) {
+        await loadCallsAndTx();
+        showToast("Call history cleared");
+      }
+    };
+
+    document.getElementById("btn-c-save").onclick = async () => {
+      const name = document.getElementById("c-name").value.trim();
+      const phone_e164 = normalizeDialNumber(document.getElementById("c-phone").value.trim());
+      const res = await authedFetch("/contacts", {
+        method: "POST",
+        body: JSON.stringify({ name, phone_e164 }),
+      });
+      if (res.ok) {
+        document.getElementById("c-name").value = "";
+        document.getElementById("c-phone").value = "";
+        await loadContactsList();
+        showToast("Contact added");
+      } else {
+        const d = await res.json();
+        showToast(d.error?.message || "Invalid contact");
+      }
+    };
+
+    async function runTopupCheckout(viaLink = false) {
+      if (!state.topupKey) {
+        state.topupKey = crypto.randomUUID ? crypto.randomUUID() : `idem_${Date.now()}`;
+      }
+      const prev = Number(state.wallet?.balance_usd || 0);
+      const email = document.getElementById("checkout-email").value.trim();
+      const method = viaLink ? "stripe_link" : state.topupMethod;
+
+      const iRes = await authedFetch("/wallet/topup/intent", {
+        method: "POST",
+        headers: { "Idempotency-Key": state.topupKey },
+        body: JSON.stringify({ amount_usd: state.topupAmt, method, email }),
+      });
+      const iData = await iRes.json();
+      if (!iRes.ok) { showToast(iData.error?.message || "Top-up failed"); return; }
+
+      if (iData.status !== "succeeded") {
+        await authedFetch("/wallet/topup/confirm", {
+          method: "POST",
+          headers: { "Idempotency-Key": state.topupKey },
+          body: JSON.stringify({
+            idempotency_key: state.topupKey,
+            payment_intent_id: iData.payment_intent_id,
+          }),
+        });
+      }
+
+      const end = Date.now() + 8000;
+      while (Date.now() < end) {
+        await loadWallet();
+        if (Number(state.wallet.balance_usd) > prev) { state.topupKey = null; break; }
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      await loadCallsAndTx();
+      showToast(`Added US$${Number(state.topupAmt).toFixed(2)}`);
+      setTopupStage("methods");
+    }
+
+    document.getElementById("btn-do-topup").onclick = () => runTopupCheckout(false);
+    document.getElementById("btn-pay-link").onclick = () => runTopupCheckout(true);
+
+    document.getElementById("btn-do-share").onclick = async () => {
+      const recipient_phone = normalizeDialNumber(document.getElementById("share-phone-input").value.trim());
+      const amount_usd = Number(document.getElementById("share-amount-input").value || 0);
+      const res = await authedFetch("/wallet/share", {
+        method: "POST",
+        body: JSON.stringify({ recipient_phone, amount_usd }),
+      });
+      const d = await res.json();
+      if (!res.ok) { showToast(d.error?.message || "Share failed"); return; }
+      await Promise.all([loadWallet(), loadCallsAndTx()]);
+      showToast(`Sent US$${amount_usd.toFixed(2)} to ${recipient_phone}`);
+    };
+
+    document.getElementById("btn-copy-invite").onclick = async () => {
+      const box = document.getElementById("invite-link-box");
+      try { await navigator.clipboard.writeText(box.value); } catch (_) {}
+      showToast("Invite link copied!");
+    };
+
+    window.cycleCurrency = async () => {
+      const next = (state.wallet?.currency || "USD") === "USD" ? "ETB" : "USD";
+      await authedFetch("/settings", { method: "POST", body: JSON.stringify({ currency: next }) });
+      await loadWallet();
+      showToast(`Currency: ${next}`);
+    };
+
+    window.cycleLanguage = async () => {
+      const order = ["EN", "AM", "TI"];
+      const cur = state.wallet?.language || "EN";
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      await authedFetch("/settings", { method: "POST", body: JSON.stringify({ language: next }) });
+      await loadWallet();
+      showToast(`Language: ${next}`);
+    };
+
+    window.saveSettings = async () => {
+      await authedFetch("/settings", {
+        method: "POST",
+        body: JSON.stringify({
+          auto_record: document.getElementById("set-auto-record").checked,
+          dark_theme: document.getElementById("set-dark-theme").checked,
+          ask_quality: document.getElementById("set-ask-quality").checked,
+        }),
+      });
+      await loadWallet();
+      showToast("Settings saved");
+    };
+
+    window.deleteUserAccount = async () => {
+      const res = await authedFetch("/account", { method: "DELETE" });
+      if (res.ok) {
+        showToast("Account deleted");
+        signOut();
+      }
+    };
+
+    async function startSessionUI() {
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("topbar").classList.remove("hidden");
+      document.getElementById("main-container").classList.remove("hidden");
+      document.getElementById("bottom-bar").classList.remove("hidden");
+      document.getElementById("topbar-number").textContent = state.phoneE164;
+      openPage("dialer");
+      await Promise.all([loadWallet(), loadContactsList(), setupVoiceDevice()]);
+      syncDialerReadout();
+    }
+
+    buildDialerKeypad();
+    syncDialerReadout();
+    if (state.accessToken) {
+      startSessionUI().catch(() => signOut());
+    }
+  </script>
+</body>
+</html>

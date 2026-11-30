@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from functools import wraps
 
 from flask import Flask, jsonify, render_template, request, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 try:
     from twilio.rest import Client as TwilioClient
@@ -23,6 +24,9 @@ except ImportError:
     stripe = None
 
 app = Flask(__name__)
+
+# Trust X-Forwarded-Proto / X-Forwarded-Host from Cloudflare Tunnel, Render, Railway, etc.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 DB_PATH = os.environ.get("ERICALL_DB_PATH", "ericall.db")
 JWT_SECRET = os.environ.get("ERICALL_JWT_SECRET", "dev-secret-change-in-production")
@@ -72,14 +76,32 @@ ESIM_PLANS = [
 ]
 
 
+@app.after_request
+def add_global_headers(response):
+    origin = request.headers.get("Origin", "*")
+    response.headers["Access-Control-Allow-Origin"] = origin
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Idempotency-Key"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    return response
+
+
+@app.route("/<path:dummy>", methods=["OPTIONS"])
+def handle_options(dummy):
+    return ("", 204)
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
 def get_db() -> sqlite3.Connection:
+    db_dir = os.path.dirname(os.path.abspath(DB_PATH))
+    if db_dir and not os.path.exists(db_dir):
+        os.makedirs(db_dir, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 
@@ -446,9 +468,22 @@ def settle_active_call(conn: sqlite3.Connection, call_id: str, user_id: str, fin
     }
 
 
+@app.get("/health")
+def health():
+    return jsonify({"ok": True, "service": "ericall"})
+
+
 @app.route("/")
 def index():
     return render_template("index.html", stripe_publishable_key=STRIPE_PUBLISHABLE_KEY)
+
+
+@app.get("/manifest.json")
+@app.get("/static/manifest.json")
+def manifest_json():
+    resp = send_from_directory("static", "manifest.json", mimetype="application/manifest+json")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.get("/sw.js")
@@ -1224,4 +1259,6 @@ def clear_calls():
 init_db()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    app.run(host="0.0.0.0", port=port, debug=debug)
